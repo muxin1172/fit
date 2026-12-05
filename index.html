@@ -104,6 +104,20 @@
   <section id="history" class="view">
     <div class="page-head"><div><div class="eyebrow">TRAINING HISTORY</div><h1>训练历史</h1><div id="historyCheckinPulse" class="history-checkin-pulse" aria-live="polite"></div></div><div class="history-data-actions"><button type="button" class="btn btn-ghost btn-small" id="importBtn">导入备份</button></div></div>
     
+    <section class="panel history-panel history-redesign" aria-labelledby="historyDetailTitle">
+      <div class="panel-head"><h2 id="historyDetailTitle" tabindex="-1">训练明细</h2><small class="subtle" id="historyCount"></small></div>
+      <div class="history-controls">
+        <div class="segmented-control" id="historyModes" role="group" aria-label="查看方式">
+          <button type="button" data-history-mode="date" aria-pressed="true">日期</button>
+          <button type="button" data-history-mode="muscle" aria-pressed="false">肌群</button>
+          <button type="button" data-history-mode="action" aria-pressed="false">动作</button>
+        </div>
+        <select id="historyFilter" aria-label="筛选日期"></select>
+        <select id="historySort" aria-label="日期排序"><option value="new">最新优先</option><option value="old">最早优先</option></select>
+      </div>
+      <div id="duplicateNotice" class="duplicate-notice" role="status" hidden></div>
+      <div id="historyList" class="sessions-list"></div>
+    </section>
     <div class="analytics-intro"><span class="eyebrow">ACTIVITY OVERVIEW</span><h2>训练概览</h2></div>
     <div class="analytics-grid">
       <section class="panel analytics-panel" aria-labelledby="weekChartTitle"><div class="panel-head"><div><h2 id="weekChartTitle">每周活跃日</h2></div><span class="chart-legend-dot"><i></i>训练 / 打卡</span></div>
@@ -148,20 +162,6 @@
           <div id="trendInsights" class="trend-insights" aria-live="polite"></div>
         </div>
       </div>
-    </section>
-    <section class="panel history-panel history-redesign" aria-labelledby="historyDetailTitle">
-      <div class="panel-head"><h2 id="historyDetailTitle" tabindex="-1">训练明细</h2><small class="subtle" id="historyCount"></small></div>
-      <div class="history-controls">
-        <div class="segmented-control" id="historyModes" role="group" aria-label="查看方式">
-          <button type="button" data-history-mode="date" aria-pressed="true">日期</button>
-          <button type="button" data-history-mode="muscle" aria-pressed="false">肌群</button>
-          <button type="button" data-history-mode="action" aria-pressed="false">动作</button>
-        </div>
-        <select id="historyFilter" aria-label="筛选日期"></select>
-        <select id="historySort" aria-label="日期排序"><option value="new">最新优先</option><option value="old">最早优先</option></select>
-      </div>
-      <div id="duplicateNotice" class="duplicate-notice" role="status" hidden></div>
-      <div id="historyList" class="sessions-list"></div>
     </section>
   </section>
   

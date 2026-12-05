@@ -1143,8 +1143,8 @@ body>.inline-confirmation{position:fixed;z-index:1100;left:24px;right:24px;botto
  .compact-advanced .entry-actions{bottom:-18px;margin-bottom:-18px;padding-bottom:18px}
  .photo-wrap button,.quick-file-thumb button{min-width:44px;min-height:44px}
  .photo-viewer img,.ml-photo-viewer img,#photoViewerImage{max-height:65dvh}
- .quick-capture #motionlog-rest-timer{position:fixed;left:12px;right:12px;bottom:var(--rest-timer-bottom);width:auto;min-width:0;max-width:none;max-height:40dvh;overflow:auto;z-index:110;margin:0}
- body:has(#motionlog-rest-timer:not([hidden])){--timer-clearance:210px}
+ /* 手机上休息计时器放在记录按钮下方，不再浮在表单上挡住输入框和按钮。 */
+ .quick-capture #motionlog-rest-timer{position:static;width:auto;min-width:0;max-width:none;margin:12px 0 0}
  body>.inline-confirmation{left:12px;right:12px;bottom:calc(var(--mobile-nav-height) + env(safe-area-inset-bottom,0px) + var(--timer-clearance) + 12px)}
  .inline-confirmation>span{flex-basis:100%}
 }
@@ -1180,3 +1180,14 @@ body>.inline-confirmation{position:fixed;z-index:1100;left:24px;right:24px;botto
 .duplicate-notice ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--muted)}
 .duplicate-notice .btn{flex:none;min-height:44px}
 @media (max-width:560px){.duplicate-notice{flex-direction:column}.duplicate-notice .btn{width:100%}}
+/* 手机上每组一行：编号、重量×次数、编辑、删除；删除不再是整行宽的大按钮，避免误触。 */
+@media(max-width:700px){
+ .day-set-row,.history-set-row{grid-template-columns:56px minmax(0,1fr) auto auto;gap:6px}
+ .day-set-row>span:first-child,.history-set-row>span:first-child{white-space:nowrap}
+ .day-set-row>span:first-child,.history-set-row>span:first-child{grid-column:1;grid-row:1}
+ .day-set-row>strong,.history-set-row>strong{grid-column:2;grid-row:1}
+ .day-set-row>button,.history-set-row>button{grid-row:1;justify-self:end;min-width:52px;min-height:44px}
+ .day-set-row>button[data-quick-edit],.history-set-row>button[data-edit]{grid-column:3}
+ .day-set-row>button[data-remove-set],.history-set-row>button[data-remove]{grid-column:4;color:#ffb3bb;border-color:#5a3a44;background:transparent}
+ .day-set-row .pr-badge,.day-set-row .day-set-legacy,.history-set-row .pr-badge,.history-set-row small{grid-column:2;grid-row:2;justify-self:start}
+}

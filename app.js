@@ -998,8 +998,10 @@ function refreshQuickHome(){
  renderLastWorkout();
  const ch=checkins[date]||{};const done=isTrainingDay(date);
  document.querySelector('.quick-checkin').classList.toggle('is-complete',done);
- document.getElementById('quickCheckinTitle').textContent=done?'训练日已记录':'结束训练';
- document.getElementById('quickCheckinSub').textContent=done?(ch.photos?.length?`${ch.photos.length} 张照片 · 已保存`:'打卡已保存'):'训练完成后点击打卡';
+ // 记了第一组只说明今天在练，点过「结束训练」才算打卡完成。
+ const photoNote=ch.photos?.length?` · ${ch.photos.length} 张照片`:'';
+ document.getElementById('quickCheckinTitle').textContent=(ch.finished||ch.completed)?'今天已打卡':done?'训练进行中':'结束训练';
+ document.getElementById('quickCheckinSub').textContent=((ch.finished||ch.completed)?'打卡已保存':done?'练完点「结束训练」完成打卡':'训练完成后点击打卡')+photoNote;
  document.getElementById('quickCheckinBtn').textContent=ch.finished?'查看训练小结':'结束训练';
  document.getElementById('quickCheckinBtn').disabled=false;
  fillQuickActionSuggestions();
