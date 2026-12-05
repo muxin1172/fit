@@ -3,7 +3,13 @@
   'use strict';
   const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
   const copy=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value));
-  const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // The cloud stores payloads as jsonb, which reorders object keys. Compare
+  // values by content, never by key order, or the same set looks new again.
+  const canonical=value=>Array.isArray(value)?value.map(canonical):object(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+  const equal=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+  // Sets carry id (new) or sourceSetId (imported); notes carry id.
+  const identity=value=>object(value)?(value.id??value.sourceSetId??null):null;
+  const same=(a,b)=>{const left=identity(a),right=identity(b);return left!==null||right!==null?left===right:equal(a,b);};
   const own=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
   function normalise(value) {
     const state=object(value)?copy(value):{};
@@ -16,11 +22,17 @@
   function mergeArray(before,after,remote) {
     const result=copy(Array.isArray(remote)?remote:[]),remaining=copy(after);
     for(const value of before) {
-      const retained=remaining.findIndex(item=>equal(item,value));
-      if(retained>=0)remaining.splice(retained,1);
-      else {const index=result.findIndex(item=>equal(item,value));if(index>=0)result.splice(index,1);}
+      const retained=remaining.findIndex(item=>same(item,value));
+      if(retained>=0) {
+        const [item]=remaining.splice(retained,1);
+        // An item with an identity edited in place keeps its position.
+        if(identity(item)!==null&&!equal(item,value)){const index=result.findIndex(entry=>same(entry,item));if(index>=0)result[index]=patch(value,item,result[index]);}
+      }
+      else {const index=result.findIndex(item=>same(item,value));if(index>=0)result.splice(index,1);}
     }
-    return result.concat(remaining);
+    // An item whose identity is already present was added by an earlier
+    // application of the same change; adding it again would duplicate it.
+    return result.concat(remaining.filter(item=>identity(item)===null||!result.some(entry=>same(entry,item))));
   }
   function patch(before,after,remote) {
     if(equal(before,after))return copy(remote);
@@ -85,7 +97,7 @@
     if(Array.isArray(existing)&&Array.isArray(incoming)) {
       const result=copy(existing),unmatched=copy(existing);
       for(const value of incoming) {
-        const match=unmatched.findIndex(item=>equal(item,value));
+        const match=unmatched.findIndex(item=>same(item,value));
         if(match>=0)unmatched.splice(match,1);else result.push(copy(value));
       }
       return result;
@@ -104,7 +116,25 @@
     for(const group of ['checkins','gifBindings','preferences'])result[group]=importValue(result[group],incoming[group]);
     return result;
   }
-  const Core={normalise,diff,merge,importState};
+  // Sets saved twice by the earlier sync share an identity and identical
+  // content inside one record. Only those exact copies are reported.
+  function findDuplicateSets(records) {
+    const found=[];
+    for(const record of Array.isArray(records)?records:[]) {
+      const seen=[];
+      (record?.sets||[]).forEach((set,index)=>{
+        if(identity(set)!==null&&seen.some(prior=>same(prior,set)&&equal(prior,set)))found.push({recordId:record.id,index,set});
+        else seen.push(set);
+      });
+    }
+    return found;
+  }
+  function removeDuplicateSets(records) {
+    const extra=new Map();
+    for(const item of findDuplicateSets(records)){if(!extra.has(item.recordId))extra.set(item.recordId,new Set());extra.get(item.recordId).add(item.index);}
+    return copy(records).map(record=>extra.has(record.id)?{...record,sets:record.sets.filter((_,index)=>!extra.get(record.id).has(index))}:record);
+  }
+  const Core={normalise,diff,merge,importState,findDuplicateSets,removeDuplicateSets};
   if(typeof module!=='undefined'&&module.exports){module.exports=Core;return;}
 
 
@@ -469,7 +499,7 @@
     #motion-cloud-auth label{display:block;font-size:13px;margin:14px 0}#motion-cloud-auth input:not([type=checkbox]){display:block;box-sizing:border-box;width:100%;padding:12px;margin-top:6px;border:1px solid #33445b;border-radius:10px;background:#0d1420;color:#f0f4fb}
     #motion-cloud-auth button{min-height:44px;padding:10px 14px;margin:4px;border:1px solid #33445b;border-radius:10px;background:#193e3b;color:#b7f6dd;cursor:pointer}#motion-cloud-auth [hidden]{display:none}
   `;document.head.appendChild(style);
-  window.MotionSync={getStatus,flush,markRecords:()=>capture('records'),markCheckins:()=>capture('checkins'),markGifBindings:()=>capture('gifBindings'),markPreferences:()=>capture('preferences'),importAnonymous,showAccount,mount,getSession:async()=>client?checked(await client.auth.getSession())?.session:null};
+  window.MotionSync={getStatus,findDuplicateSets,removeDuplicateSets,flush,markRecords:()=>capture('records'),markCheckins:()=>capture('checkins'),markGifBindings:()=>capture('gifBindings'),markPreferences:()=>capture('preferences'),importAnonymous,showAccount,mount,getSession:async()=>client?checked(await client.auth.getSession())?.session:null};
   window.motionLogCloudSignOut=async()=>{if(client){checked(await client.auth.signOut());switchSession(null);}};
   window.addEventListener('online',()=>{lastError='';retryDelay=2000;void boot();schedule(0);renderStatus();});
   window.addEventListener('offline',()=>{clearTimeout(timer);renderStatus();});

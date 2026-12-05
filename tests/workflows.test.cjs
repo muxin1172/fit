@@ -87,3 +87,14 @@ test('GIF database loads only after the action picker is opened',async()=>{
  const t=app();const requests=[];t.w.fetch=async url=>{requests.push(url);return {ok:true,json:async()=>[]};};assert.equal(requests.length,0);
  t.$('openPicker').click();await t.w.ensureGifs();assert.equal(requests.length,1);assert.match(requests[0],/exercises\.json$/);
 });
+test('switching muscle with an action from another muscle clears the action instead of switching back',()=>{
+ const t=app([record()]);t.$('quickAction').value='器械动作';t.w.prefillQuickAction();
+ assert.equal(t.$('quickMuscle').value,'背部');
+ t.$('quickMuscle').value='胸部';t.$('quickMuscle').dispatchEvent(new t.w.Event('change',{bubbles:true}));
+ assert.equal(t.$('quickMuscle').value,'胸部');assert.equal(t.$('quickAction').value,'');assert.equal(t.$('quickWeight').value,'');
+});
+test('muscle defaults to the latest muscle trained on the selected day',()=>{
+ const today=new Date();const day=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+ const t=app([{...record('a',day),muscle:'腿部',createdAt:5}]);
+ assert.equal(t.$('quickMuscle').value,'腿部');
+});

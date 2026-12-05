@@ -26,10 +26,10 @@ const PREFERENCES_KEY='motionlog_preferences_v1';
 let appPreferences=readJSON(PREFERENCES_KEY,{});if(!appPreferences||typeof appPreferences!=='object'||Array.isArray(appPreferences))appPreferences={};
 let savePreferences=()=>localStorage.setItem(PREFERENCES_KEY,JSON.stringify(appPreferences));
 let lastQuickAction='';
-function saveQuickUnit(){const name=document.getElementById('quickAction').value.trim(),muscle=document.getElementById('quickMuscle').value,unit=document.getElementById('quickUnit').value;appPreferences.actionUnits={...(appPreferences.actionUnits||{}),[muscle+'|'+name]:unit};appPreferences.lastUnit=unit;savePreferences();}
-function prefillQuickAction(){
+function saveQuickUnit(){const name=document.getElementById('quickAction').value.trim(),muscle=document.getElementById('quickMuscle').value,unit=document.getElementById('quickUnit').value;appPreferences.actionUnits={...(appPreferences.actionUnits||{}),[muscle+'|'+name]:unit};appPreferences.lastUnit=unit;appPreferences.lastMuscle=muscle;savePreferences();}
+function prefillQuickAction(syncMuscle=true){
  const name=document.getElementById('quickAction').value.trim();
- syncQuickActionMuscle();const muscle=document.getElementById('quickMuscle').value,date=document.getElementById('quickDate').value||today();const context=[name,muscle,date].join('|');if(context===lastQuickAction)return;lastQuickAction=context;
+ if(syncMuscle)syncQuickActionMuscle();const muscle=document.getElementById('quickMuscle').value,date=document.getElementById('quickDate').value||today();const context=[name,muscle,date].join('|');if(context===lastQuickAction)return;lastQuickAction=context;
  const matching=records.filter(r=>r.name===name&&r.muscle===muscle&&r.date<=date).sort((a,b)=>byDate(a,b,true));
  const first=matching[0]?.sets?.find(s=>s.verified!==false);
  document.getElementById('quickWeight').value=first?.weight??'';document.getElementById('quickReps').value=first?.reps??'';
@@ -208,7 +208,27 @@ function renderHistoryDays(source,mode,sort) {
   return `<details class="session-day ${date==='unknown'?'unknown-day':''}" data-history-day="${h(date)}" ${open?'open':''}><summary class="session-header"><span class="session-date">${h(title)}</span><span>${h(muscles)} · ${summary} 组</span></summary>${body}</details>`;
  }).join('');
 }
+// 早期同步把同一组存过两遍：同一组的编号和内容都相同。列出来，由用户确认后清理。
+function renderDuplicateNotice(){
+ const host=document.getElementById('duplicateNotice');if(!host)return;
+ const found=window.MotionSync?.findDuplicateSets?.(records)||[];
+ host.hidden=!found.length;if(!found.length){host.innerHTML='';return;}
+ const byDay=new Map();for(const item of found){const record=records.find(r=>r.id===item.recordId);const key=(record?.date||'unknown')+'|'+(record?.name||'');byDay.set(key,{date:record?.date,name:record?.name||'未命名动作',n:(byDay.get(key)?.n||0)+1});}
+ const list=[...byDay.values()].sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(x=>`<li>${h(x.date?dateLabel(x.date):'未注明日期')} · ${h(x.name)} · 多出 ${x.n} 组</li>`).join('');
+ host.innerHTML=`<div><strong>发现 ${found.length} 组重复记录</strong><p>同一组训练被同步重复保存，所以组数显示翻倍。清理只删除多出来的副本，每组保留一份。</p><details><summary>查看涉及的动作</summary><ul>${list}</ul></details></div><button type="button" class="btn btn-small" data-clean-duplicates>清理重复</button>`;
+}
+document.getElementById('duplicateNotice')?.addEventListener('click',e=>{
+ if(!e.target.closest('[data-clean-duplicates]'))return;
+ const count=(window.MotionSync?.findDuplicateSets?.(records)||[]).length;if(!count)return;
+ requestConfirmation(`删除 ${count} 组重复副本？每组保留一份。`,()=>{
+  const previous=structuredClone(records);records=window.MotionSync.removeDuplicateSets(records);
+  try{saveRecords();}catch{records=previous;return toast('保存失败，记录未改动',true);}
+  syncTrainingViews();
+  toast(`已清理 ${count} 组重复记录`,false,()=>{records=previous;saveRecords();syncTrainingViews();});
+ },'清理重复');
+});
 function renderHistory() {
+ renderDuplicateNotice();
  prIndex=window.TrainingMetrics?.buildPRIndex(records)||new Map();
  const filter=document.querySelector('#historyFilter');
  const sort=document.querySelector('#historySort');
@@ -830,10 +850,23 @@ function fillQuickActionSuggestions(){
  const items=[...new Set([...CATALOG.map(x=>x.zh),...records.map(r=>r.name)])];
  document.getElementById('quickActionSuggestions').innerHTML=items.map(n=>`<option value="${h(n)}"></option>`).join('');
 }
-function syncQuickActionMuscle(){
- const name=document.getElementById('quickAction').value.trim();
+function actionMuscle(name){
+ if(!name)return '';
  const matched=CATALOG.find(x=>x.zh===name||x.en.toLowerCase()===name.toLowerCase())||[...records].reverse().find(r=>r.name===name);
- if(matched?.muscle)document.getElementById('quickMuscle').value=matched.muscle;
+ return matched?.muscle||'';
+}
+function syncQuickActionMuscle(){
+ const muscle=actionMuscle(document.getElementById('quickAction').value.trim());
+ if(muscle)document.getElementById('quickMuscle').value=muscle;
+}
+// 部位默认取当天最近一条记录，其次是上次记录用的部位；用户已手动选过或已填动作时不覆盖。
+let quickMuscleTouched=false;
+function applyDefaultQuickMuscle(){
+ if(quickMuscleTouched||document.getElementById('quickAction').value.trim())return;
+ const day=document.getElementById('quickDate').value||today();
+ const latest=records.filter(r=>r.date===day).sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0))[0];
+ const muscle=latest?.muscle||appPreferences.lastMuscle;
+ if(muscle&&MUSCLE_NAMES.includes(muscle)&&document.getElementById('quickMuscle').value!==muscle){document.getElementById('quickMuscle').value=muscle;renderLastWorkout();}
 }
 /* ================= 模块 Q：当天训练的三级汇总 =================
    展示结构为：肌群 > 动作 > 每一组。
@@ -980,7 +1013,14 @@ document.getElementById('quickMuscle').innerHTML=MUSCLE_NAMES.map(x=>`<option va
 document.getElementById('quickAction').addEventListener('change',()=>{
  prefillQuickAction();
 });
-document.getElementById('quickMuscle').addEventListener('change',()=>{lastQuickAction='';prefillQuickAction();renderLastWorkout();});
+document.getElementById('quickMuscle').addEventListener('change',()=>{
+ // 换部位时，已填的动作若属于别的部位就清空，而不是把部位改回去。
+ quickMuscleTouched=true;
+ const action=document.getElementById('quickAction'),owner=actionMuscle(action.value.trim());
+ if(owner&&owner!==document.getElementById('quickMuscle').value){action.value='';for(const id of ['quickWeight','quickReps','quickDuration']){const input=document.getElementById(id);if(input)input.value='';}}
+ lastQuickAction='';prefillQuickAction(false);renderLastWorkout();
+});
+window.addEventListener('motion:sync-applied',applyDefaultQuickMuscle);
 document.getElementById('quickDate').addEventListener('change',()=>{prefillQuickAction();refreshQuickHome();});
 document.getElementById('openPicker').addEventListener('click',()=>{catalogMuscle=document.getElementById('quickMuscle').value;catalogEquip='全部';renderCatalog();openOverlay('pickerOverlay');void ensureGifs();});
 document.getElementById('quickAdvanced').addEventListener('click',()=>{
@@ -1160,3 +1200,5 @@ document.getElementById('dayDetails').addEventListener('keydown',e=>{if(['Enter'
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});
 
 document.getElementById('lastWorkoutBody').addEventListener('click',e=>{const button=e.target.closest('[data-fill-unit]');if(!button)return;const name=button.dataset.fillUnit,muscle=button.dataset.fillMuscle;const dialog=document.createElement('dialog');dialog.innerHTML='<form method="dialog"><h2>补充动作单位</h2><p></p><select name="unit"><option>kg</option><option>lb</option><option>片</option></select><button value="cancel">取消</button><button value="save">保存</button></form>';dialog.querySelector('p').textContent='为「'+name+'」所有未记单位的组补充单位；已有单位不变。';dialog.addEventListener('close',()=>{if(dialog.returnValue==='save'){const unit=dialog.querySelector('select').value;const changed=[];for(const row of records)if(row.name===name&&row.muscle===muscle)for(const set of row.sets||[])if(!set.unit){changed.push({recordId:row.id,set,previous:set.unit});set.unit=unit;}saveRecords();syncTrainingViews();toast('单位已补充',false,()=>{for(const item of changed){const row=records.find(r=>r.id===item.recordId);const set=row?.sets?.find(s=>s.id&&s.id===item.set.id||JSON.stringify(s)===JSON.stringify(item.set));if(set)set.unit=item.previous;}saveRecords();syncTrainingViews();});}dialog.remove();button.isConnected&&button.focus();});document.body.append(dialog);dialog.showModal();});
+
+applyDefaultQuickMuscle();

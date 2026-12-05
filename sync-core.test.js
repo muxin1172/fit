@@ -208,3 +208,38 @@ test('an account switch during a pending write cannot expose the old account in 
  assert.deepEqual(b.table.get('B').payload.records,[{id:'B-only'}]);
  assert.ok(JSON.parse(b.store.get('motionlog_sync_v15:account:A')).pending.length,'old account outbox stays recoverable');
 });
+
+// Supabase stores jsonb: keys come back sorted by length, then bytes.
+const jsonb=value=>Array.isArray(value)?value.map(jsonb):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort((a,b)=>a.length-b.length||(a<b?-1:a>b?1:0)).map(key=>[key,jsonb(value[key])])):value;
+test('importing a browser copy of records already in the account does not double their sets',()=>{
+ const sets=[{weight:20,reps:8,failureAt:null,formBreakAt:null,unit:'kg',plus:false,verified:true,sourceSetId:'s1'},{weight:20,reps:8,failureAt:null,formBreakAt:null,unit:'kg',plus:false,verified:true,sourceSetId:'s2'}];
+ const local={records:[{id:'r',name:'Pull',sets}]};
+ const account=jsonb(local);
+ assert.equal(Core.importState(account,local).records[0].sets.length,2);
+ assert.deepEqual(ops(account,Core.importState(account,local)),[]);
+});
+test('editing or deleting a set works when the cloud reordered its keys',()=>{
+ const a={id:'a',weight:10,reps:5,unit:'kg'},b={id:'b',weight:20,reps:5,unit:'kg'};
+ const local={records:[{id:'r',name:'Pull',sets:[a,b]}]};
+ const remote=jsonb(local);
+ const edited=Core.merge(remote,ops(local,{records:[{id:'r',name:'Pull',sets:[a,{...b,reps:6}]}]}));
+ assert.deepEqual(edited.records[0].sets.map(s=>[s.id,s.reps]),[['a',5],['b',6]]);
+ const removed=Core.merge(remote,ops(local,{records:[{id:'r',name:'Pull',sets:[a]}]}));
+ assert.deepEqual(removed.records[0].sets.map(s=>s.id),['a']);
+});
+test('re-applying an added set under a new revision does not add it twice',()=>{
+ const a={id:'a',reps:5},b={id:'b',reps:6};
+ const before={records:[{id:'r',sets:[a]}]},after={records:[{id:'r',sets:[a,b]}]};
+ const once=Core.merge(before,ops(before,after));
+ assert.deepEqual(Core.merge(once,ops(before,after)).records[0].sets.map(s=>s.id),['a','b']);
+});
+test('duplicate finder reports only exact copies and cleanup keeps one of each',()=>{
+ const s1={sourceSetId:'s1',weight:20,reps:8},s2={sourceSetId:'s2',weight:20,reps:8},plain={weight:5,reps:5};
+ const records=[{id:'r',sets:[s1,s2,jsonb(s1),jsonb(s2),plain,plain]},{id:'q',sets:[{id:'x',reps:3},{id:'x',reps:4}]}];
+ const found=Core.findDuplicateSets(records);
+ assert.deepEqual(found.map(f=>[f.recordId,f.index]),[['r',2],['r',3]]);
+ const cleaned=Core.removeDuplicateSets(records);
+ assert.equal(cleaned[0].sets.length,4);
+ assert.equal(cleaned[1].sets.length,2);
+ assert.deepEqual(Core.findDuplicateSets(cleaned),[]);
+});
