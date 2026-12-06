@@ -100,9 +100,15 @@
       settings.querySelector('button, input, select, a[href]')?.focus();
     }
   });
-  settings.addEventListener('focusout', () => queueMicrotask(() => {
-    if (!settings.contains(document.activeElement)) closeSettings();
-  }));
+  // Close only when keyboard focus really moves to something outside the menu.
+  // A mouse press or tap on a menu button can blur the toggle before the button
+  // itself takes focus (relatedTarget is null then); closing at that moment
+  // swallowed the click, so the "未登录" button in the menu never opened.
+  // Clicks outside are still handled by the pointerdown listener above.
+  settings.addEventListener('focusout', event => {
+    const next = event.relatedTarget;
+    if (next && !settings.contains(next)) closeSettings();
+  });
   settings.addEventListener('click', event => {
     if (event.target.closest('#exportBtn, #importBtn')) closeSettings(true);
   });
